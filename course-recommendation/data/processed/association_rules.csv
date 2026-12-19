@@ -1,0 +1,78 @@
+antecedents,consequents,support,confidence,lift
+System Administration and IT Infrastructure Services,Operating Systems and You: Becoming a Power User,0.002436195304594925,0.38907657657657657,52.030783170015845
+Operating Systems and You: Becoming a Power User,System Administration and IT Infrastructure Services,0.002436195304594925,0.3257897218293258,52.030783170015845
+Data Science Methodology,Tools for Data Science,0.0027429232228290187,0.4644776119402985,46.6846085659583
+Tools for Data Science,Data Science Methodology,0.0027429232228290187,0.27569099929128277,46.6846085659583
+"Technical Support Fundamentals, The Bits and Bytes of Computer Networking",Operating Systems and You: Becoming a Power User,0.0024009392220392823,0.33863749378418695,45.28562003746016
+Operating Systems and You: Becoming a Power User,"Technical Support Fundamentals, The Bits and Bytes of Computer Networking",0.0024009392220392823,0.32107496463932106,45.28562003746016
+"Sequence Models, Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",Structuring Machine Learning Projects,0.0028909987695627188,0.6913996627318719,41.61882617521338
+"Technical Support Fundamentals, Operating Systems and You: Becoming a Power User",The Bits and Bytes of Computer Networking,0.0024009392220392823,0.647954329210276,40.189179528290715
+"Python Data Structures, Using Python to Access Web Data",Using Databases with Python,0.002869845120029333,0.33733941152092833,36.56194625310836
+Using Databases with Python,"Python Data Structures, Using Python to Access Web Data",0.002869845120029333,0.3110431792128391,36.56194625310836
+"Structuring Machine Learning Projects, Sequence Models","Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",0.0028909987695627188,0.7414104882459313,35.5946055307359
+"Neural Networks and Deep Learning, Sequence Models",Structuring Machine Learning Projects,0.0022669661083278394,0.5782374100719425,34.80702053382761
+Sequence Models,"Structuring Machine Learning Projects, Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",0.0028909987695627188,0.2930664760543245,34.7367664862401
+"Structuring Machine Learning Projects, Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",Sequence Models,0.0028909987695627188,0.34266610948600085,34.73676648624009
+"Using Databases with Python, Python Data Structures",Using Python to Access Web Data,0.002869845120029333,0.7152899824253076,32.882355806342275
+Sequence Models,"Neural Networks and Deep Learning, Structuring Machine Learning Projects",0.0022669661083278394,0.22980700500357398,31.24747319856602
+"Neural Networks and Deep Learning, Structuring Machine Learning Projects",Sequence Models,0.0022669661083278394,0.30824544582933844,31.24747319856602
+"Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization","Neural Networks and Deep Learning, Structuring Machine Learning Projects",0.004777199186289615,0.22935003385240355,31.1853376087545
+"Neural Networks and Deep Learning, Structuring Machine Learning Projects","Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",0.004777199186289615,0.649568552253116,31.185337608754498
+"Neural Networks and Deep Learning, Sequence Models","Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",0.0024785026036616966,0.6321942446043165,30.35120909704193
+"Neural Networks and Deep Learning, Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",Structuring Machine Learning Projects,0.004777199186289615,0.5003692762186116,30.119745572447112
+Structuring Machine Learning Projects,"Neural Networks and Deep Learning, Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",0.004777199186289615,0.2875636672325977,30.119745572447112
+The Bits and Bytes of Computer Networking,Operating Systems and You: Becoming a Power User,0.003567915554631063,0.2212989284933304,29.594062602036654
+Operating Systems and You: Becoming a Power User,The Bits and Bytes of Computer Networking,0.003567915554631063,0.47713342762847716,29.594062602036654
+System Administration and IT Infrastructure Services,The Bits and Bytes of Computer Networking,0.0027922817384069187,0.44594594594594594,27.65966808706804
+IT Security: Defense against the digital dark arts,The Bits and Bytes of Computer Networking,0.002164723468916475,0.43239436619718313,26.81913527964199
+"Neural Networks and Deep Learning, Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",Sequence Models,0.0024785026036616966,0.25960118168389956,26.316304350121367
+Sequence Models,"Neural Networks and Deep Learning, Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",0.0024785026036616966,0.2512508934953538,26.316304350121364
+Essential Google Cloud Infrastructure: Foundation,Google Cloud Platform Fundamentals: Core Infrastructure,0.0024996562531950824,0.48795595320027524,24.504840405413045
+Structuring Machine Learning Projects,"Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",0.008436780555565349,0.5078522920203735,24.38163782267548
+"Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",Structuring Machine Learning Projects,0.008436780555565349,0.4050440081245768,24.381637822675476
+Structuring Machine Learning Projects,Sequence Models,0.003899322730654106,0.23471986417657048,23.794034151243128
+Sequence Models,Structuring Machine Learning Projects,0.003899322730654106,0.3952823445318084,23.794034151243125
+Using Databases with Python,Using Python to Access Web Data,0.0047525199285006646,0.5150936186473061,23.679195931848177
+Using Python to Access Web Data,Using Databases with Python,0.0047525199285006646,0.21847649918962725,23.679195931848177
+Tools for Data Science,Python for Data Science and AI,0.002214081984494375,0.222537207654146,22.327637439623032
+Python for Data Science and AI,Tools for Data Science,0.002214081984494375,0.22214361513972408,22.327637439623032
+"Capstone: Retrieving, Processing, and Visualizing Data with Python",Using Python to Access Web Data,0.002118890561594139,0.46843335931410757,21.53419280429403
+Sequence Models,"Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",0.004181371391099249,0.4238741958541815,20.349907420088726
+"Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",Sequence Models,0.004181371391099249,0.20074475287745427,20.349907420088723
+Data Science Methodology,What is Data Science?,0.0028980499860738473,0.4907462686567164,19.77760456031861
+Tools for Data Science,What is Data Science?,0.0047877760110563074,0.48121899362154497,19.393645088352002
+"Operating Systems and You: Becoming a Power User, The Bits and Bytes of Computer Networking",Technical Support Fundamentals,0.0024009392220392823,0.6729249011857708,17.578536198879245
+"Neural Networks and Deep Learning, Machine Learning","Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",0.002298696582627918,0.36363636363636365,17.45793069489752
+Excel Skills for Business: Intermediate I,Excel Skills for Business: Essentials,0.0033140717602304338,0.4333794375288151,17.357146326071106
+"Programming for Everybody (Getting Started with Python), Using Python to Access Web Data",Python Data Structures,0.003465672915219698,0.6309370988446726,16.72820786868612
+"Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization, Machine Learning",Neural Networks and Deep Learning,0.002298696582627918,0.6559356136820926,16.45140344231807
+"Using Databases with Python, Using Python to Access Web Data",Python Data Structures,0.002869845120029333,0.6038575667655787,16.010240828175544
+The Data Scientist’s Toolbox,R Programming,0.0042060506488881995,0.20765883376849437,15.302713419397758
+R Programming,The Data Scientist’s Toolbox,0.0042060506488881995,0.30995063652896854,15.302713419397756
+"Python Data Structures, Programming for Everybody (Getting Started with Python)",Using Python to Access Web Data,0.003465672915219698,0.33243151843084207,15.282097804895562
+"Sequence Models, Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",Neural Networks and Deep Learning,0.0024785026036616966,0.5927487352445194,14.86662468087543
+"Structuring Machine Learning Projects, Sequence Models",Neural Networks and Deep Learning,0.0022669661083278394,0.5813743218806511,14.581345060032362
+"Structuring Machine Learning Projects, Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",Neural Networks and Deep Learning,0.004777199186289615,0.5662348516506478,14.201634723436031
+Operating Systems and You: Becoming a Power User,Technical Support Fundamentals,0.00370541427659807,0.49552098066949557,12.944287662195162
+"Neural Networks and Deep Learning, Programming for Everybody (Getting Started with Python)",Python Data Structures,0.0020519040047384174,0.46935483870967737,12.444133211513758
+System Administration and IT Infrastructure Services,Technical Support Fundamentals,0.002929780460373926,0.4679054054054054,12.222897521070527
+Using Databases with Python,Python Data Structures,0.004012142194832163,0.4348490638135269,11.52927216404982
+IT Security: Defense against the digital dark arts,Technical Support Fundamentals,0.002203505159727682,0.44014084507042256,11.497615505151003
+"Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",Neural Networks and Deep Learning,0.0095473471560681,0.4583615436696005,11.496083640012541
+Neural Networks and Deep Learning,"Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",0.0095473471560681,0.23945530108762933,11.496083640012541
+The Bits and Bytes of Computer Networking,Technical Support Fundamentals,0.00708999820193979,0.43975508418980974,11.487538434749812
+Convolutional Neural Networks,Neural Networks and Deep Learning,0.0020448527882272888,0.4574132492113564,11.472299636843214
+Python for Data Science and AI,What is Data Science?,0.002781704913640226,0.2790944464096215,11.247807571068291
+Structuring Machine Learning Projects,Neural Networks and Deep Learning,0.007354418821107112,0.44269949066213926,11.10326649853378
+"Neural Networks and Deep Learning, Python Data Structures",Programming for Everybody (Getting Started with Python),0.0020519040047384174,0.5373961218836565,10.868199544738571
+Python Data Structures,Using Python to Access Web Data,0.008507292720676634,0.22555617872499534,10.36896741934829
+Using Python to Access Web Data,Python Data Structures,0.008507292720676634,0.39108589951377637,10.36896741934829
+Sequence Models,Neural Networks and Deep Learning,0.003920476380187492,0.3974267333809864,9.967788595759979
+"Python Data Structures, Using Python to Access Web Data",Programming for Everybody (Getting Started with Python),0.003465672915219698,0.4073767094902611,8.238711051915022
+"Neural Networks and Deep Learning, Improving Deep Neural Networks: Hyperparameter tuning, Regularization and Optimization",Machine Learning,0.002298696582627918,0.24076809453471198,5.953379963885553
+"Introduction to TensorFlow for Artificial Intelligence, Machine Learning, and Deep Learning",Neural Networks and Deep Learning,0.0020871600872940602,0.23353057199211044,5.8571383773340004
+Using Databases with Python,Programming for Everybody (Getting Started with Python),0.0025842708513286253,0.28009170806266714,5.6645227795498645
+Python Data Structures,Programming for Everybody (Getting Started with Python),0.010425223611703609,0.2764068050102823,5.589999983337716
+Programming for Everybody (Getting Started with Python),Python Data Structures,0.010425223611703609,0.21083778966131908,5.589999983337716
+Sequence Models,Machine Learning,0.0020554296129939816,0.20836311651179412,5.152114550107991
+Using Python to Access Web Data,Programming for Everybody (Getting Started with Python),0.005492897662169166,0.25251215559157214,5.10675902316135
