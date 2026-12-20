@@ -61,7 +61,7 @@ DEFAULT_RANDOM_STATE = 42
 DEFAULT_TEST_SIZE = 0.3
 DEFAULT_TOP_CORR_THRESHOLD = 0.05
 
-DEFAULT_LEAKAGE_ID_COLS = {
+DEFAULT_LEAKAGE_ID_COLS = [
     "exam_score",
     "student_id",
     "performance_grade",
@@ -69,13 +69,55 @@ DEFAULT_LEAKAGE_ID_COLS = {
     "performance_level",
     "questions_correct",
     "questions_attempted",
-}
+]
 
 LINEAR_MODELS = {
     "Linear Regression",
     "Ridge Regression",
     "LogisticRegression",
 }
+
+HERO_HEADER_HTML = """
+<div style="
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #0c4a6e 100%);
+    padding: 1.5rem 2rem;
+    border-radius: 14px;
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    margin-bottom: 1.25rem;
+">
+    <div style="
+        display: inline-block;
+        background: rgba(56, 189, 248, 0.16);
+        color: #7dd3fc;
+        font-size: 0.75rem;
+        font-weight: 700;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        padding: 0.25rem 0.65rem;
+        border-radius: 999px;
+        border: 1px solid rgba(125, 211, 252, 0.3);
+        margin-bottom: 0.6rem;
+    ">
+        Data Mining Project
+    </div>
+    <h1 style="
+        color: #f8fafc;
+        margin: 0 0 0.35rem 0;
+        font-size: 2rem;
+        font-weight: 800;
+        line-height: 1.2;
+    ">
+        Student Performance &mdash; Analytics &amp; ML Studio
+    </h1>
+    <p style="
+        color: #cbd5e1;
+        margin: 0;
+        font-size: 0.98rem;
+    ">
+        Data Preprocessing &bull; Interactive Visualization &bull; Leakage-Free Modeling &bull; Live Target Prediction
+    </p>
+</div>
+"""
 
 
 # ---------------------------------------------------------------------------
@@ -434,6 +476,106 @@ def extract_feature_importance(pipeline: Pipeline) -> pd.DataFrame | None:
     )
 
 
+def build_feature_schema(X_train: pd.DataFrame) -> dict[str, dict]:
+    """Build training-only metadata and safe defaults for the live prediction form."""
+    schema: dict[str, dict] = {}
+    for col in X_train.columns:
+        series = X_train[col]
+        valid = series.dropna()
+        if is_real_numeric(series):
+            if valid.empty:
+                schema[col] = {
+                    "kind": "numeric",
+                    "default": 0.0,
+                    "is_int": False,
+                    "min": 0.0,
+                    "max": 0.0,
+                    "step": 0.1,
+                    "fmt": "%.2f",
+                }
+                continue
+
+            unique_vals = sorted(valid.unique().tolist())
+            if len(unique_vals) <= 2 and all(v in (0, 1, 0.0, 1.0) for v in unique_vals):
+                mode_val = int(round(float(valid.mode().iloc[0])))
+                schema[col] = {
+                    "kind": "binary",
+                    "options": [0, 1],
+                    "default": mode_val,
+                }
+                continue
+
+            is_int = bool(
+                pd.api.types.is_integer_dtype(series)
+                or np.all(np.isclose(valid.to_numpy(dtype=float) % 1, 0))
+            )
+            median_val = float(valid.median())
+            min_val = float(valid.min())
+            max_val = float(valid.max())
+            if is_int:
+                schema[col] = {
+                    "kind": "numeric",
+                    "default": int(round(median_val)),
+                    "is_int": True,
+                    "min": int(round(min_val)),
+                    "max": int(round(max_val)),
+                    "step": 1,
+                    "fmt": "%d",
+                }
+            else:
+                spread = max(max_val - min_val, 0.01)
+                small_scale = (max_val - min_val) < 1.0
+                decimals = 4 if small_scale else 2
+                min_step = 0.0001 if small_scale else 0.01
+                schema[col] = {
+                    "kind": "numeric",
+                    "default": round(median_val, decimals),
+                    "is_int": False,
+                    "min": round(min_val, decimals),
+                    "max": round(max_val, decimals),
+                    "step": round(max(spread / 100.0, min_step), decimals),
+                    "fmt": f"%.{decimals}f",
+                }
+        else:
+            if valid.empty:
+                schema[col] = {
+                    "kind": "categorical",
+                    "options": [""],
+                    "default": None,
+                }
+            else:
+                options = valid.value_counts().index.tolist()
+                schema[col] = {
+                    "kind": "categorical",
+                    "options": options,
+                    "default": options[0],
+                }
+    return schema
+
+
+def build_prediction_dataframe(
+    trained_features: list[str],
+    schema: dict[str, dict],
+    user_inputs: dict,
+) -> pd.DataFrame:
+    """Build a single-row DataFrame aligned with the fitted pipeline dtypes."""
+    row: dict[str, list] = {}
+    for col in trained_features:
+        meta = schema[col]
+        val = user_inputs.get(col, meta["default"])
+        if meta["kind"] == "categorical" and val == "":
+            val = np.nan
+        row[col] = [val]
+
+    input_df = pd.DataFrame(row)[trained_features]
+    for col in trained_features:
+        if schema[col]["kind"] in ("numeric", "binary"):
+            input_df[col] = pd.to_numeric(input_df[col], errors="coerce").astype(float)
+        else:
+            input_df[col] = input_df[col].astype(object)
+    return input_df
+
+
 def build_modeling_pipeline(
     model_name: str,
     estimator,
@@ -509,17 +651,23 @@ def build_modeling_pipeline(
     return Pipeline(steps=steps)
 
 
+def reset_leakage_defaults(default_cols: list[str]) -> None:
+    """Restore the default leakage/ID column exclusion list."""
+    st.session_state["mod_leakage_cols"] = list(default_cols)
+
+
 # ---------------------------------------------------------------------------
 # Streamlit App Layout
 # ---------------------------------------------------------------------------
 
 st.set_page_config(
-    page_title="Data Preprocessing, Visualization & Modeling",
+    page_title="Data Mining Project — Student Performance",
     layout="wide",
 )
-st.title("Data Preprocessing, Visualization & Modeling")
 
-uploaded_file = st.file_uploader("Upload a CSV file", type=["csv"])
+st.markdown(HERO_HEADER_HTML, unsafe_allow_html=True)
+
+uploaded_file = st.file_uploader("Upload a CSV Dataset", type=["csv"])
 
 if uploaded_file is not None:
     file_id = f"{uploaded_file.name}_{uploaded_file.size}"
@@ -531,61 +679,80 @@ if uploaded_file is not None:
         st.session_state.file_id = file_id
         st.session_state.file_name = uploaded_file.name
         st.session_state.pop("mod_results", None)
+        st.session_state.pop("mod_last_prediction", None)
 
     data = st.session_state.data
-    st.success("File successfully loaded!")
-    st.write(f"Dataset Shape: {data.shape[0]} rows - {data.shape[1]} columns")
 
-    tab1, tab2, tab3 = st.tabs(["Data Preprocessing", "Data Visualization", "Modeling"])
+    kpi1, kpi2, kpi3, kpi4 = st.columns(4)
+    kpi1.metric("Rows", f"{data.shape[0]:,}")
+    kpi2.metric("Columns", f"{data.shape[1]:,}")
+    kpi3.metric("Missing Values", f"{int(data.isna().sum().sum()):,}")
+    kpi4.metric("Duplicate Rows", f"{int(data.duplicated().sum()):,}")
+
+    st.caption(f"Active file: {st.session_state.get('file_name', 'uploaded.csv')}")
+
+    tab1, tab2, tab3 = st.tabs(["Data Preprocessing", "Data Visualization", "Modeling & Prediction"])
 
     # -----------------------------------------------------------------------
     # TAB 1: DATA PREPROCESSING
     # -----------------------------------------------------------------------
     with tab1:
         st.subheader("Data Preview")
+        prev_c1, prev_c2, prev_c3 = st.columns(3)
+        with prev_c1:
+            show_preview = st.checkbox("Show Dataset Preview", value=True)
+        with prev_c2:
+            show_dtypes = st.checkbox("Show Data Types & Summary")
+        with prev_c3:
+            show_uniques = st.checkbox("Show Unique Categorical Values")
 
-        if st.checkbox("Show Dataset Preview"):
-            st.dataframe(data.head(10))
+        if show_preview:
+            st.dataframe(data.head(10), use_container_width=True)
 
-        if st.checkbox("Show Data Types & Summary"):
+        if show_dtypes:
             summary_df = pd.DataFrame({
                 "Data Type": data.dtypes.astype(str),
                 "Missing Values": data.isna().sum(),
                 "Unique Values": data.nunique(),
             })
-            st.dataframe(summary_df)
+            st.dataframe(summary_df, use_container_width=True)
 
-        if st.checkbox("Show Unique Values of Categorical Features"):
+        if show_uniques:
             for column in data.select_dtypes(include=["object", "category", "string"]).columns:
-                st.write(f"{column} : {data[column].unique()}")
-                st.write("-----")
+                st.write(f"**{column}**: {data[column].unique()}")
 
+        st.divider()
         st.subheader("Clean Rows & Columns")
 
-        dup_col = st.selectbox("Select column to check duplicates:", ["All Columns"] + list(data.columns))
-        if dup_col == "All Columns":
-            dup_count = int(data.duplicated().sum())
-        else:
-            dup_count = int(data[dup_col].duplicated().sum())
-
-        st.write(f"Duplicate Rows: {dup_count}")
-        if st.button("Drop Duplicate Rows"):
+        rc1, rc2 = st.columns(2)
+        with rc1:
+            dup_col = st.selectbox(
+                "Select column to check duplicates:",
+                ["All Columns"] + list(data.columns),
+            )
             if dup_col == "All Columns":
-                data = data.drop_duplicates(keep="first").reset_index(drop=True)
+                dup_count = int(data.duplicated().sum())
             else:
-                data = data.drop_duplicates(subset=[dup_col], keep="first").reset_index(drop=True)
-            st.session_state.data = data
-            st.success("Duplicate rows dropped!")
-            st.dataframe(data.head(10))
+                dup_count = int(data[dup_col].duplicated().sum())
 
-        columns_to_drop = st.multiselect("Select columns to drop:", data.columns)
-        if st.button("Drop Columns"):
-            if columns_to_drop:
-                data = data.drop(columns=columns_to_drop)
+            st.write(f"Duplicate Rows: **{dup_count:,}**")
+            if st.button("Drop Duplicate Rows"):
+                if dup_col == "All Columns":
+                    data = data.drop_duplicates(keep="first").reset_index(drop=True)
+                else:
+                    data = data.drop_duplicates(subset=[dup_col], keep="first").reset_index(drop=True)
                 st.session_state.data = data
-                st.dataframe(data.head(10))
-            else:
-                st.warning("Please select at least one column to drop.")
+                st.success("Duplicate rows dropped!")
+
+        with rc2:
+            columns_to_drop = st.multiselect("Select columns to drop:", data.columns)
+            if st.button("Drop Columns"):
+                if columns_to_drop:
+                    data = data.drop(columns=columns_to_drop)
+                    st.session_state.data = data
+                    st.success(f"Dropped {len(columns_to_drop)} column(s).")
+                else:
+                    st.warning("Please select at least one column to drop.")
 
         columns_to_check = st.multiselect("Select columns to check for NaN values:", data.columns)
         if columns_to_check:
@@ -594,14 +761,16 @@ if uploaded_file is not None:
             if columns_to_check:
                 data = data.dropna(subset=columns_to_check).reset_index(drop=True)
                 st.session_state.data = data
-                st.dataframe(data.head(10))
+                st.success("Dropped rows containing NaN in the selected column(s).")
             else:
                 st.warning("Please select at least one column to check for NaN values.")
 
+        st.divider()
         st.subheader("Clean Column Values & Outliers")
 
         clean_col = st.selectbox("Select Column to clean:", data.columns)
-        st.write("Values Counts:", data[clean_col].value_counts())
+        with st.expander("View Value Counts", expanded=False):
+            st.write(data[clean_col].value_counts())
 
         clean_strategy = st.selectbox(
             "Select Cleaning Operation:",
@@ -665,8 +834,11 @@ if uploaded_file is not None:
                 st.success(f"Converted '{clean_col}' to numeric.")
 
         elif clean_strategy == "Clip Numeric Values (Min / Max)":
-            min_clip = st.number_input("Minimum value:", value=0.0)
-            max_clip = st.number_input("Maximum value:", value=100.0)
+            cl1, cl2 = st.columns(2)
+            with cl1:
+                min_clip = st.number_input("Minimum value:", value=0.0)
+            with cl2:
+                max_clip = st.number_input("Maximum value:", value=100.0)
             if st.button("Apply Clip"):
                 if is_real_numeric(data[clean_col]):
                     data[clean_col] = data[clean_col].clip(lower=min_clip, upper=max_clip)
@@ -676,8 +848,11 @@ if uploaded_file is not None:
                     st.warning("Selected column must be numeric.")
 
         elif clean_strategy == "Filter Rows by Numeric Range":
-            min_valid = st.number_input("Keep rows >= :", value=10.0)
-            max_valid = st.number_input("Keep rows <= :", value=80.0)
+            fl1, fl2 = st.columns(2)
+            with fl1:
+                min_valid = st.number_input("Keep rows >= :", value=10.0)
+            with fl2:
+                max_valid = st.number_input("Keep rows <= :", value=80.0)
             if st.button("Filter Outlier Rows"):
                 if is_real_numeric(data[clean_col]):
                     mask = data[clean_col].isna() | (
@@ -689,37 +864,40 @@ if uploaded_file is not None:
                 else:
                     st.warning("Selected column must be numeric.")
 
+        st.divider()
         st.subheader("Handle Missing Values")
 
         if st.checkbox("Show Missing Values"):
             st.write(data.isna().sum())
 
-        col_option = st.selectbox("Select Column to treat missing values:", data.columns)
-        st.write(data[col_option].value_counts())
-        missing_values_clear = st.selectbox(
-            "Select Missing Values Strategy:",
-            (
-                "Replace with Mean",
-                "Replace with Median",
-                "Replace with Mode",
-                "Replace with 'Unknown'",
-                "Replace with Custom Value",
-            ),
-        )
+        mv1, mv2 = st.columns(2)
+        with mv1:
+            col_option = st.selectbox("Select Column to treat missing values:", data.columns)
+        with mv2:
+            missing_values_clear = st.selectbox(
+                "Select Missing Values Strategy:",
+                (
+                    "Replace with Mean",
+                    "Replace with Median",
+                    "Replace with Mode",
+                    "Replace with 'Unknown'",
+                    "Replace with Custom Value",
+                ),
+            )
 
         replaced_value = None
 
         if missing_values_clear == "Replace with Mean":
             if is_real_numeric(data[col_option]) and not data[col_option].dropna().empty:
                 replaced_value = round(float(data[col_option].mean()), 4)
-                st.write("Mean value of column is :", replaced_value)
+                st.write("Mean value of column is:", replaced_value)
             else:
                 st.warning("Mean requires a numeric column with non-null values.")
 
         elif missing_values_clear == "Replace with Median":
             if is_real_numeric(data[col_option]) and not data[col_option].dropna().empty:
                 replaced_value = float(data[col_option].median())
-                st.write("Median value of column is :", replaced_value)
+                st.write("Median value of column is:", replaced_value)
             else:
                 st.warning("Median requires a numeric column with non-null values.")
 
@@ -727,11 +905,11 @@ if uploaded_file is not None:
             mode_vals = data[col_option].mode()
             if not mode_vals.empty:
                 replaced_value = mode_vals[0]
-                st.write("Mode value of column is :", replaced_value)
+                st.write("Mode value of column is:", replaced_value)
 
         elif missing_values_clear == "Replace with 'Unknown'":
             replaced_value = "Unknown"
-            st.write("Replacement value is :", replaced_value)
+            st.write("Replacement value is:", replaced_value)
 
         elif missing_values_clear == "Replace with Custom Value":
             custom_val = st.text_input("Enter custom value:")
@@ -752,22 +930,28 @@ if uploaded_file is not None:
             else:
                 st.warning("Invalid replacement strategy for this column.")
 
+        st.divider()
         st.subheader("Handle Categorical Values")
 
         cat_cols = data.select_dtypes(include=["object", "category", "string"]).columns
 
         if len(cat_cols) > 0:
-            cat_col = st.selectbox("Select categorical column:", cat_cols)
+            ec1, ec2 = st.columns(2)
+            with ec1:
+                cat_col = st.selectbox("Select categorical column:", cat_cols)
+            with ec2:
+                encode_type = st.selectbox(
+                    "Select Encoding Type:",
+                    ("One-Hot Encoding", "Ordinal Encoding"),
+                )
             unique_vals = list(data[cat_col].dropna().unique())
             st.write("Unique values:", unique_vals)
-
-            encode_type = st.selectbox("Select Encoding Type:", ("One-Hot Encoding", "Ordinal Encoding"))
 
             if encode_type == "One-Hot Encoding":
                 if st.button("Apply Encoding"):
                     data = pd.get_dummies(data, columns=[cat_col], dtype=int)
                     st.session_state.data = data
-                    st.dataframe(data.head(10))
+                    st.success(f"Applied One-Hot Encoding to '{cat_col}'.")
 
             elif encode_type == "Ordinal Encoding":
                 order_text = st.text_input(
@@ -779,13 +963,14 @@ if uploaded_file is not None:
                     mapping = {val: i for i, val in enumerate(ordered_vals)}
                     data[cat_col] = data[cat_col].map(mapping)
                     st.session_state.data = data
-                    st.dataframe(data.head(10))
+                    st.success(f"Applied Ordinal Encoding to '{cat_col}'.")
         else:
             st.success("All categorical columns are encoded!")
 
+        st.divider()
         st.subheader("Final Processed Data")
-        st.write(f"Final Shape: {data.shape[0]} rows - {data.shape[1]} columns")
-        st.dataframe(data.head(20))
+        st.write(f"Final Shape: **{data.shape[0]:,}** rows - **{data.shape[1]:,}** columns")
+        st.dataframe(data.head(20), use_container_width=True)
 
         st.download_button(
             label="Download Processed CSV",
@@ -819,13 +1004,19 @@ if uploaded_file is not None:
                 viz_data = viz_data[viz_data[filter_col].isin(selected_vals)]
 
         if len(viz_data) > 0:
+            st.divider()
             st.subheader("Single Column Visualization")
 
-            col = st.selectbox("Select column to visualize:", viz_data.columns)
+            sc1, sc2 = st.columns(2)
+            with sc1:
+                col = st.selectbox("Select column to visualize:", viz_data.columns)
             is_cat = is_categorical_like(viz_data[col])
 
             if is_cat:
-                chart_type = st.selectbox("Select Chart Type:", ("Bar Chart", "Pie Chart", "Donut Chart"))
+                with sc2:
+                    chart_type = st.selectbox(
+                        "Select Chart Type:", ("Bar Chart", "Pie Chart", "Donut Chart")
+                    )
 
                 if chart_type == "Bar Chart":
                     counts = viz_data[col].value_counts()
@@ -846,7 +1037,8 @@ if uploaded_file is not None:
                     st.plotly_chart(fig, use_container_width=True)
 
             else:
-                chart_type = st.selectbox("Select Chart Type:", ("Histogram", "Box Plot"))
+                with sc2:
+                    chart_type = st.selectbox("Select Chart Type:", ("Histogram", "Box Plot"))
 
                 if chart_type == "Histogram":
                     fig = px.histogram(viz_data, x=col, nbins=25, title=f"Histogram of {col}")
@@ -856,10 +1048,14 @@ if uploaded_file is not None:
                     fig = px.box(viz_data, y=col, title=f"Box Plot of {col}")
                     st.plotly_chart(fig, use_container_width=True)
 
+            st.divider()
             st.subheader("Compare Two Columns")
 
-            x_col = st.selectbox("Select X-axis column:", viz_data.columns, key="viz_x")
-            y_col = st.selectbox("Select Y-axis column:", viz_data.columns, key="viz_y")
+            cc1, cc2 = st.columns(2)
+            with cc1:
+                x_col = st.selectbox("Select X-axis column:", viz_data.columns, key="viz_x")
+            with cc2:
+                y_col = st.selectbox("Select Y-axis column:", viz_data.columns, key="viz_y")
 
             x_is_cat = is_categorical_like(viz_data[x_col])
             y_is_num = is_real_numeric(viz_data[y_col])
@@ -888,10 +1084,13 @@ if uploaded_file is not None:
             else:
                 st.info("Select a Categorical/Numeric X column with a Numeric Y column to compare.")
 
+            st.divider()
             st.subheader("Correlation Heatmap")
             if st.checkbox("Show Correlation Heatmap"):
                 num_cols = [c for c in viz_data.columns if is_real_numeric(viz_data[c])]
-                selected_num = st.multiselect("Select numeric columns:", num_cols, default=num_cols[:8])
+                selected_num = st.multiselect(
+                    "Select numeric columns:", num_cols, default=num_cols[:8]
+                )
                 if len(selected_num) >= 2:
                     corr_matrix = viz_data[selected_num].corr().round(2)
                     fig_heatmap = px.imshow(corr_matrix, text_auto=True, title="Correlation Matrix")
@@ -902,10 +1101,10 @@ if uploaded_file is not None:
             st.warning("No data available to plot with the current filter.")
 
     # -----------------------------------------------------------------------
-    # TAB 3: MODELING (LEAKAGE-FREE — ALIGNED WITH Modeling.ipynb)
+    # TAB 3: MODELING & LIVE PREDICTION (LEAKAGE-FREE PIPELINE)
     # -----------------------------------------------------------------------
     with tab3:
-        st.subheader("Dynamic ML Modeling (Leakage-Free Pipeline)")
+        st.subheader("Dynamic ML Modeling & Live Prediction")
 
         mod_uploaded_file = st.file_uploader(
             "Upload CSV for Modeling (Optional — defaults to active dataset):",
@@ -923,69 +1122,134 @@ if uploaded_file is not None:
         if mod_data.shape[1] < 2:
             st.warning("Dataset must have at least 2 columns (1 feature + 1 target) for modeling.")
         else:
+            # Reset modeling state when dataset source changes
             if st.session_state.get("mod_last_source_id") != mod_source_id:
                 for k in (
+                    "mod_leakage_cols",
                     "mod_target",
                     "mod_task_mode",
                     "mod_features",
+                    "mod_prev_feat_cfg",
                     "mod_models",
                     "mod_clip_enabled",
                     "mod_inspect_model",
+                    "mod_pred_model",
+                    "mod_results",
+                    "mod_last_prediction",
+                    "mod_show_all_pred_features",
                 ):
                     st.session_state.pop(k, None)
                 st.session_state["mod_last_source_id"] = mod_source_id
 
-            if st.session_state.get("mod_target") not in mod_data.columns:
-                st.session_state.pop("mod_target", None)
+            # ---------------------------------------------------------------
+            # STEP 1: Editable Leakage / ID Columns Exclusion List
+            # ---------------------------------------------------------------
+            st.markdown("#### 1. Manage Leakage / ID Columns")
+            all_cols = list(mod_data.columns)
+            available_default_leakage = [c for c in DEFAULT_LEAKAGE_ID_COLS if c in all_cols]
+
+            if "mod_leakage_cols" not in st.session_state:
+                st.session_state["mod_leakage_cols"] = list(available_default_leakage)
+            else:
+                st.session_state["mod_leakage_cols"] = [
+                    c for c in st.session_state["mod_leakage_cols"] if c in all_cols
+                ]
+
+            lk_col1, lk_col2 = st.columns([5, 1])
+            with lk_col1:
+                leakage_cols = st.multiselect(
+                    "Leakage / ID Columns Excluded from Features (add or remove freely):",
+                    options=all_cols,
+                    key="mod_leakage_cols",
+                    help=(
+                        "These columns are excluded from input features (X) without deleting them "
+                        "from the dataset, so you can still choose any column as your Target (y)."
+                    ),
+                )
+            with lk_col2:
+                st.write("")
+                st.write("")
+                st.button(
+                    "Reset Defaults",
+                    on_click=reset_leakage_defaults,
+                    args=(available_default_leakage,),
+                    use_container_width=True,
+                    disabled=(not available_default_leakage),
+                )
+
+            # ---------------------------------------------------------------
+            # STEP 2: Target Column, Task Type & Input Features
+            # ---------------------------------------------------------------
+            st.markdown("#### 2. Select Target, Task Type & Input Features")
+            default_target = "exam_score" if "exam_score" in all_cols else all_cols[-1]
+            if st.session_state.get("mod_target") not in all_cols:
+                st.session_state["mod_target"] = default_target
 
             col_cfg1, col_cfg2 = st.columns(2)
             with col_cfg1:
                 target_col = st.selectbox(
-                    "Select Target Column:",
-                    options=list(mod_data.columns),
-                    index=len(mod_data.columns) - 1,
+                    "Select Target Column (y):",
+                    options=all_cols,
                     key="mod_target",
                 )
 
             detected_task = detect_task_type(mod_data[target_col])
+            task_options = (f"Auto ({detected_task})", "Regression", "Classification")
+            if st.session_state.get("mod_task_mode") not in task_options:
+                st.session_state["mod_task_mode"] = task_options[0]
+
             with col_cfg2:
                 task_mode = st.selectbox(
                     "Task Type:",
-                    options=(f"Auto ({detected_task})", "Regression", "Classification"),
+                    options=task_options,
                     key="mod_task_mode",
                 )
             task = detected_task if task_mode.startswith("Auto") else task_mode
 
-            n_classes_preview = int(mod_data[target_col].dropna().nunique())
-            is_binary_preview = task == "Classification" and n_classes_preview == 2
-            model_context = (mod_source_id, target_col, task, is_binary_preview)
-            if st.session_state.get("mod_last_context") != model_context:
-                st.session_state.pop("mod_models", None)
-                st.session_state.pop("mod_clip_enabled", None)
-                st.session_state["mod_last_context"] = model_context
+            feature_candidates = [c for c in all_cols if c != target_col]
+            current_leakage_set = frozenset(leakage_cols)
+            effective_leakage = [c for c in leakage_cols if c != target_col]
 
-            feature_candidates = [c for c in mod_data.columns if c != target_col]
-            excluded_leakage = [c for c in feature_candidates if c in DEFAULT_LEAKAGE_ID_COLS]
-            default_features = [
-                c for c in feature_candidates if c not in DEFAULT_LEAKAGE_ID_COLS
-            ] or feature_candidates
+            if target_col in current_leakage_set:
+                st.caption(
+                    f"`{target_col}` is active as the Target (y). "
+                    f"{len(effective_leakage)} other leakage/ID column(s) remain excluded from input features (X)."
+                )
+            elif effective_leakage:
+                st.caption(
+                    f"Excluded from input features (X): {', '.join(effective_leakage)}"
+                )
 
-            if "mod_features" in st.session_state:
-                st.session_state["mod_features"] = [
-                    c for c in st.session_state["mod_features"] if c in feature_candidates
-                ]
+            # Keep input features synchronized when user edits leakage list or switches target
+            default_features = [c for c in feature_candidates if c not in current_leakage_set]
+            prev_cfg = st.session_state.get("mod_prev_feat_cfg")
+            if "mod_features" not in st.session_state or prev_cfg is None or prev_cfg[0] != mod_source_id:
+                st.session_state["mod_features"] = list(default_features)
+            else:
+                _, prev_target, prev_leakage_set = prev_cfg
+                synced = [c for c in st.session_state["mod_features"] if c in feature_candidates]
+                added_leakage = current_leakage_set - prev_leakage_set
+                removed_leakage = prev_leakage_set - current_leakage_set
+                synced = [c for c in synced if c not in added_leakage]
+                for col in removed_leakage:
+                    if col in feature_candidates and col not in synced:
+                        synced.append(col)
+                if (
+                    target_col != prev_target
+                    and prev_target in feature_candidates
+                    and prev_target not in current_leakage_set
+                    and prev_target not in synced
+                ):
+                    synced.append(prev_target)
+                st.session_state["mod_features"] = synced
+
+            st.session_state["mod_prev_feat_cfg"] = (mod_source_id, target_col, current_leakage_set)
 
             selected_features = st.multiselect(
-                "Select Input Features:",
+                "Input Features (X):",
                 options=feature_candidates,
-                default=default_features,
                 key="mod_features",
             )
-            if excluded_leakage:
-                st.info(
-                    "Auto-excluded potential leakage/ID columns from default features: "
-                    f"{', '.join(excluded_leakage)}"
-                )
 
             high_card_cols = [
                 c
@@ -996,7 +1260,28 @@ if uploaded_file is not None:
             if high_card_cols:
                 st.warning(
                     f"High-cardinality categorical columns detected ({', '.join(high_card_cols)}). "
-                    "Dense One-Hot Encoding may consume significant memory; consider dropping ID-like columns."
+                    "Dense One-Hot Encoding may consume significant memory; consider adding ID-like "
+                    "columns to the Leakage / ID list above."
+                )
+
+            # ---------------------------------------------------------------
+            # STEP 3: Split, Preprocessing, Models & Train
+            # ---------------------------------------------------------------
+            st.markdown("#### 3. Configure Pipeline & Train Models")
+
+            n_classes_preview = int(mod_data[target_col].dropna().nunique())
+            is_binary_preview = task == "Classification" and n_classes_preview == 2
+            model_context = (mod_source_id, target_col, task, is_binary_preview)
+            if st.session_state.get("mod_last_context") != model_context:
+                st.session_state.pop("mod_models", None)
+                st.session_state["mod_clip_enabled"] = (
+                    task == "Regression" and target_col == "exam_score"
+                )
+                st.session_state["mod_last_context"] = model_context
+
+            if "mod_clip_enabled" not in st.session_state:
+                st.session_state["mod_clip_enabled"] = (
+                    task == "Regression" and target_col == "exam_score"
                 )
 
             with st.expander("Train-Test Split & Reproducibility", expanded=False):
@@ -1091,7 +1376,6 @@ if uploaded_file is not None:
 
                     clip_enabled = st.checkbox(
                         "Clip Regression Predictions",
-                        value=(target_col == "exam_score"),
                         disabled=(task != "Regression"),
                         key="mod_clip_enabled",
                     )
@@ -1177,7 +1461,9 @@ if uploaded_file is not None:
             model_names = list(model_registry.keys())
             default_models = get_default_models(task, model_names, n_classes_preview)
 
-            if "mod_models" in st.session_state:
+            if "mod_models" not in st.session_state:
+                st.session_state["mod_models"] = list(default_models)
+            else:
                 st.session_state["mod_models"] = [
                     m for m in st.session_state["mod_models"] if m in model_names
                 ]
@@ -1185,13 +1471,17 @@ if uploaded_file is not None:
             selected_models = st.multiselect(
                 f"Select {task} Models to Train & Compare:",
                 options=model_names,
-                default=default_models,
                 key="mod_models",
             )
             if not HAS_XGBOOST:
                 st.caption("Tip: Install `xgboost` (`pip install xgboost`) to enable XGBoost models.")
 
-            if st.button("Train & Evaluate Models", key="mod_train_btn", type="primary"):
+            if st.button(
+                "Train & Evaluate Models",
+                key="mod_train_btn",
+                type="primary",
+                use_container_width=True,
+            ):
                 if not selected_features:
                     st.warning("Please select at least one input feature.")
                 elif not selected_models:
@@ -1203,7 +1493,6 @@ if uploaded_file is not None:
                 else:
                     work_df = mod_data[selected_features + [target_col]].copy()
 
-                    # Drop rows with missing target before splitting
                     missing_target_count = int(work_df[target_col].isna().sum())
                     if missing_target_count > 0:
                         work_df = work_df.dropna(subset=[target_col]).reset_index(drop=True)
@@ -1244,7 +1533,8 @@ if uploaded_file is not None:
                                 X = X.loc[keep_mask].reset_index(drop=True)
                                 y_raw = y_raw.loc[keep_mask].reset_index(drop=True)
                                 st.warning(
-                                    f"Dropped {len(rare_classes)} rare class(es) with < 2 samples to enable stratified splitting."
+                                    f"Dropped {len(rare_classes)} rare class(es) with < 2 samples "
+                                    "to enable stratified splitting."
                                 )
                             if y_raw.nunique() < 2:
                                 st.error("Fewer than 2 classes remain after filtering rare classes.")
@@ -1313,7 +1603,18 @@ if uploaded_file is not None:
                             st.warning("Outlier filter would leave < 5 train rows; skipped row removal.")
                             train_outliers_removed = 0
 
-                    # Refresh model instances with final n_classes
+                    # Build training-only feature schema for live prediction inputs
+                    feature_schema = build_feature_schema(X_train)
+                    target_stats = (
+                        {
+                            "mean": float(y_train.mean()),
+                            "min": float(y_train.min()),
+                            "max": float(y_train.max()),
+                        }
+                        if task == "Regression"
+                        else {}
+                    )
+
                     is_binary_cls = task == "Classification" and len(class_names) == 2
                     model_registry = get_available_models(
                         task, random_state, len(class_names) if task == "Classification" else 2
@@ -1322,7 +1623,7 @@ if uploaded_file is not None:
                     metrics_rows: list[dict] = []
                     model_artifacts: dict[str, dict] = {}
                     failed_models: list[str] = []
-                    selected_signal_features: list[str] = []
+                    active_raw_features: list[str] = []
                     used_corr_fallback = False
 
                     with st.spinner("Training models inside leakage-free pipelines..."):
@@ -1347,10 +1648,18 @@ if uploaded_file is not None:
                                 pipe.fit(X_train, y_train)
                                 train_time_sec = time.perf_counter() - start_time
 
-                                if not selected_signal_features and "target_corr_filter" in pipe.named_steps:
-                                    tcf = pipe.named_steps["target_corr_filter"]
-                                    selected_signal_features = list(tcf.cols_to_keep_)
-                                    used_corr_fallback = bool(tcf.used_fallback_)
+                                if not active_raw_features:
+                                    if "target_corr_filter" in pipe.named_steps:
+                                        tcf = pipe.named_steps["target_corr_filter"]
+                                        active_raw_features = list(tcf.cols_to_keep_)
+                                        used_corr_fallback = bool(tcf.used_fallback_)
+                                    elif "corr_filter" in pipe.named_steps:
+                                        dropped = set(pipe.named_steps["corr_filter"].cols_to_drop_)
+                                        active_raw_features = [
+                                            c for c in selected_features if c not in dropped
+                                        ]
+                                    else:
+                                        active_raw_features = list(selected_features)
 
                                 y_pred = pipe.predict(X_test)
                                 if task == "Regression" and clip_enabled:
@@ -1372,6 +1681,7 @@ if uploaded_file is not None:
                                         "TrainTime_sec": round(train_time_sec, 4),
                                     })
                                     model_artifacts[m_name] = {
+                                        "pipeline": pipe,
                                         "y_test": y_test.to_numpy(),
                                         "y_pred": np.asarray(y_pred),
                                         "feature_importance": imp_df,
@@ -1453,6 +1763,7 @@ if uploaded_file is not None:
                                         })
 
                                     model_artifacts[m_name] = {
+                                        "pipeline": pipe,
                                         "y_test": y_test.to_numpy(),
                                         "y_pred": np.asarray(y_pred),
                                         "y_proba": y_proba,
@@ -1487,8 +1798,18 @@ if uploaded_file is not None:
                             .sort_values(sort_col, ascending=sort_asc)
                             .reset_index(drop=True)
                         )
+                        next_run_id = int(st.session_state.get("mod_run_id", 0)) + 1
+                        st.session_state["mod_run_id"] = next_run_id
+
                         st.session_state["mod_results"] = {
+                            "run_id": next_run_id,
                             "source_id": mod_source_id,
+                            "config_sig": (
+                                mod_source_id,
+                                target_col,
+                                task,
+                                tuple(sorted(selected_features)),
+                            ),
                             "task": task,
                             "target_col": target_col,
                             "train_rows": len(X_train),
@@ -1498,21 +1819,52 @@ if uploaded_file is not None:
                             "leaderboard": leaderboard,
                             "artifacts": model_artifacts,
                             "primary_metric": sort_col,
-                            "selected_signal_features": selected_signal_features,
+                            "trained_features": list(selected_features),
+                            "active_raw_features": (
+                                active_raw_features if active_raw_features else list(selected_features)
+                            ),
+                            "feature_schema": feature_schema,
                             "clipped": (task == "Regression" and clip_enabled),
+                            "clip_min": float(clip_min),
+                            "clip_max": float(clip_max),
+                            "target_stats": target_stats,
                         }
-                        st.session_state.pop("mod_inspect_model", None)
+                        for stale_key in (
+                            "mod_inspect_model",
+                            "mod_pred_model",
+                            "mod_last_prediction",
+                            "mod_show_all_pred_features",
+                        ):
+                            st.session_state.pop(stale_key, None)
                     else:
                         st.error("All selected models failed to train. Check feature selection and target types.")
 
-            # Render cached modeling results without retraining on widget interaction
+            # ---------------------------------------------------------------
+            # STEP 4 & STEP 5: Evaluation Results + Live Single-Record Test
+            # ---------------------------------------------------------------
             results = st.session_state.get("mod_results")
             if results and results["source_id"] == mod_source_id:
                 st.divider()
+                current_config_sig = (
+                    mod_source_id,
+                    target_col,
+                    task,
+                    tuple(sorted(selected_features)),
+                )
+                if results.get("config_sig") != current_config_sig:
+                    st.warning(
+                        f"Settings changed since the last training run. Results and predictions "
+                        f"below still reflect `{results['target_col']}` ({results['task']}). "
+                        "Click **Train & Evaluate Models** to update."
+                    )
+
                 res_task = results["task"]
+                res_target = results["target_col"]
                 leaderboard = results["leaderboard"]
                 primary_metric = results["primary_metric"]
                 best_row = leaderboard.iloc[0]
+
+                st.markdown(f"#### 4. Evaluation Results — Target: `{res_target}` ({res_task})")
 
                 m1, m2, m3, m4 = st.columns(4)
                 m1.metric("Best Model", str(best_row["Model"]))
@@ -1521,40 +1873,38 @@ if uploaded_file is not None:
                     m3.metric("R2", f"{best_row['R2']:.4f}")
                 else:
                     m3.metric("Weighted-F1", f"{best_row['Weighted-F1']:.4f}")
-                m4.metric("Train / Test", f"{results['train_rows']} / {results['test_rows']}")
+                m4.metric("Train / Test", f"{results['train_rows']:,} / {results['test_rows']:,}")
 
                 if results["outliers_removed"] > 0:
                     st.caption(
                         f"Removed {results['outliers_removed']} outlier row(s) from the training split only."
                     )
                 if results.get("clipped"):
-                    st.caption("Regression predictions were clipped before metric evaluation.")
-                if results.get("selected_signal_features"):
-                    sig_feats = results["selected_signal_features"]
                     st.caption(
-                        f"Selected train-only features ({len(sig_feats)}): {', '.join(sig_feats)}"
+                        f"Regression predictions clipped to [{results['clip_min']}, {results['clip_max']}]."
+                    )
+                active_feats = results["active_raw_features"]
+                if len(active_feats) < len(results["trained_features"]):
+                    st.caption(
+                        f"Selected train-only active features ({len(active_feats)}): {', '.join(active_feats)}"
                     )
 
-                st.subheader(
-                    f"Model Comparison Leaderboard — Target: {results['target_col']}"
-                )
                 st.dataframe(leaderboard, use_container_width=True)
                 st.download_button(
                     label="Download Leaderboard CSV",
                     data=leaderboard.to_csv(index=False).encode("utf-8"),
-                    file_name=f"{res_task.lower()}_{results['target_col']}_leaderboard.csv",
+                    file_name=f"{res_task.lower()}_{res_target}_leaderboard.csv",
                     mime="text/csv",
                     key="mod_download_leaderboard",
                 )
 
                 model_options = list(leaderboard["Model"])
                 if st.session_state.get("mod_inspect_model") not in model_options:
-                    st.session_state.pop("mod_inspect_model", None)
+                    st.session_state["mod_inspect_model"] = model_options[0]
 
                 inspect_model = st.selectbox(
                     "Inspect Evaluation Charts for Model:",
                     options=model_options,
-                    index=0,
                     key="mod_inspect_model",
                 )
                 art = results["artifacts"][inspect_model]
@@ -1679,5 +2029,215 @@ if uploaded_file is not None:
                 else:
                     st.info("Selected model does not expose native feature importances or coefficients.")
 
+                # -----------------------------------------------------------
+                # STEP 5: Interactive Live Target Prediction
+                # -----------------------------------------------------------
+                st.divider()
+                st.markdown(f"#### 5. Predict `{res_target}` (Test With Your Own Feature Values)")
+
+                if st.session_state.get("mod_pred_model") not in model_options:
+                    st.session_state["mod_pred_model"] = model_options[0]
+
+                pred_top_c1, pred_top_c2 = st.columns([2, 2])
+                with pred_top_c1:
+                    pred_model_name = st.selectbox(
+                        "Model for Prediction:",
+                        options=model_options,
+                        key="mod_pred_model",
+                    )
+
+                trained_features = results["trained_features"]
+                active_features = results["active_raw_features"]
+                hidden_count = len(trained_features) - len(active_features)
+
+                show_all_pred_features = False
+                if hidden_count > 0:
+                    with pred_top_c2:
+                        st.write("")
+                        st.write("")
+                        show_all_pred_features = st.checkbox(
+                            f"Show all {len(trained_features)} trained features "
+                            f"(+{hidden_count} filtered-out)",
+                            key="mod_show_all_pred_features",
+                        )
+                    st.caption(
+                        f"Entering values for {len(active_features)} active feature(s). "
+                        f"Any hidden filtered-out column(s) are auto-filled with training medians/modes."
+                    )
+
+                fields_to_render = trained_features if show_all_pred_features else active_features
+                feature_schema = results["feature_schema"]
+                run_id = results["run_id"]
+
+                with st.form("mod_predict_form"):
+                    user_inputs: dict = {}
+                    n_cols = 3
+                    grid_cols = st.columns(n_cols)
+
+                    for i, feat in enumerate(fields_to_render):
+                        meta = feature_schema[feat]
+                        widget_key = f"pred_{run_id}_{feat}"
+                        with grid_cols[i % n_cols]:
+                            if meta["kind"] == "binary":
+                                options = meta["options"]
+                                user_inputs[feat] = st.selectbox(
+                                    feat,
+                                    options=options,
+                                    index=options.index(meta["default"]),
+                                    help="Binary feature (0 / 1)",
+                                    key=widget_key,
+                                )
+                            elif meta["kind"] == "numeric":
+                                if meta["is_int"]:
+                                    user_inputs[feat] = st.number_input(
+                                        feat,
+                                        value=int(meta["default"]),
+                                        step=1,
+                                        help=f"Train range: {meta['min']} to {meta['max']}",
+                                        key=widget_key,
+                                    )
+                                else:
+                                    user_inputs[feat] = st.number_input(
+                                        feat,
+                                        value=float(meta["default"]),
+                                        step=float(meta["step"]),
+                                        format=meta["fmt"],
+                                        help=f"Train range: {meta['min']} to {meta['max']}",
+                                        key=widget_key,
+                                    )
+                            else:
+                                options = meta["options"]
+                                user_inputs[feat] = st.selectbox(
+                                    feat,
+                                    options=options,
+                                    index=0,
+                                    key=widget_key,
+                                )
+
+                    submitted = st.form_submit_button(
+                        f"Predict {res_target}",
+                        type="primary",
+                        use_container_width=True,
+                    )
+
+                if submitted:
+                    try:
+                        pred_pipe = results["artifacts"][pred_model_name]["pipeline"]
+                        input_df = build_prediction_dataframe(
+                            trained_features=trained_features,
+                            schema=feature_schema,
+                            user_inputs=user_inputs,
+                        )
+                        raw_pred = pred_pipe.predict(input_df)[0]
+
+                        if res_task == "Regression":
+                            raw_val = float(raw_pred)
+                            was_clipped = False
+                            final_val = raw_val
+                            if results.get("clipped"):
+                                final_val = float(
+                                    np.clip(raw_val, results["clip_min"], results["clip_max"])
+                                )
+                                was_clipped = not np.isclose(final_val, raw_val)
+                            st.session_state["mod_last_prediction"] = {
+                                "run_id": run_id,
+                                "task": "Regression",
+                                "target_col": res_target,
+                                "model_name": pred_model_name,
+                                "final_val": final_val,
+                                "raw_val": raw_val,
+                                "was_clipped": was_clipped,
+                                "input_df": input_df[fields_to_render].copy(),
+                            }
+                        else:
+                            pred_idx = int(raw_pred)
+                            cls_names = results["class_names"]
+                            pred_label = (
+                                cls_names[pred_idx]
+                                if 0 <= pred_idx < len(cls_names)
+                                else str(pred_idx)
+                            )
+                            proba_dict = None
+                            if hasattr(pred_pipe, "predict_proba"):
+                                try:
+                                    probs = pred_pipe.predict_proba(input_df)[0]
+                                    if len(probs) == len(cls_names):
+                                        proba_dict = {
+                                            cls_names[j]: float(probs[j])
+                                            for j in range(len(cls_names))
+                                        }
+                                except Exception:
+                                    proba_dict = None
+                            st.session_state["mod_last_prediction"] = {
+                                "run_id": run_id,
+                                "task": "Classification",
+                                "target_col": res_target,
+                                "model_name": pred_model_name,
+                                "pred_label": pred_label,
+                                "proba_dict": proba_dict,
+                                "input_df": input_df[fields_to_render].copy(),
+                            }
+                    except Exception:
+                        st.error(
+                            "Prediction failed for the provided input values. "
+                            "Verify feature entries and try again."
+                        )
+
+                last_pred = st.session_state.get("mod_last_prediction")
+                if last_pred and last_pred.get("run_id") == run_id:
+                    if last_pred["task"] == "Regression":
+                        t_stats = results.get("target_stats", {})
+                        t_mean = t_stats.get("mean")
+                        pm1, pm2, pm3 = st.columns(3)
+                        delta_str = (
+                            f"{last_pred['final_val'] - t_mean:+.2f} vs train avg ({t_mean:.2f})"
+                            if t_mean is not None
+                            else None
+                        )
+                        pm1.metric(
+                            f"Predicted {last_pred['target_col']}",
+                            f"{last_pred['final_val']:.2f}",
+                            delta=delta_str,
+                        )
+                        pm2.metric("Model Used", last_pred["model_name"])
+                        if t_stats:
+                            pm3.metric(
+                                "Train Target Range",
+                                f"{t_stats['min']:.2f} – {t_stats['max']:.2f}",
+                            )
+                        if last_pred["was_clipped"]:
+                            st.caption(
+                                f"Raw unclipped prediction was {last_pred['raw_val']:.2f}, "
+                                f"clipped to [{results['clip_min']}, {results['clip_max']}]."
+                            )
+                    else:
+                        pm1, pm2, pm3 = st.columns(3)
+                        pm1.metric(
+                            f"Predicted {last_pred['target_col']}",
+                            str(last_pred["pred_label"]),
+                        )
+                        pm2.metric("Model Used", last_pred["model_name"])
+                        proba_dict = last_pred.get("proba_dict")
+                        if proba_dict:
+                            top_prob = max(proba_dict.values()) * 100.0
+                            pm3.metric("Confidence", f"{top_prob:.2f}%")
+                            prob_df = pd.DataFrame({
+                                "Class": list(proba_dict.keys()),
+                                "Probability (%)": [v * 100.0 for v in proba_dict.values()],
+                            }).sort_values("Probability (%)", ascending=True)
+                            fig_prob = px.bar(
+                                prob_df,
+                                x="Probability (%)",
+                                y="Class",
+                                orientation="h",
+                                text_auto=".2f",
+                                title=f"Class Probabilities — {last_pred['target_col']}",
+                                range_x=[0, 100],
+                            )
+                            st.plotly_chart(fig_prob, use_container_width=True)
+
+                    with st.expander("View Submitted Feature Values", expanded=False):
+                        st.dataframe(last_pred["input_df"], use_container_width=True)
+
 else:
-    st.info("Please upload a CSV file to begin processing.")
+    st.info("Please upload a CSV file to begin preprocessing, visualization, modeling, and live prediction.")
